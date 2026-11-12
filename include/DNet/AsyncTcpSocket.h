@@ -55,7 +55,7 @@ private:
 template <typename T>
 Error AsyncTcpSocket::setOption(const SocketOption<T> &option)
 {
-	return option.set(socketHandle);
+	return option.setOpt(socketHandle);
 }
 
 } // namespace DNet
