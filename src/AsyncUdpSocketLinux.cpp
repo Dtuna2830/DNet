@@ -62,7 +62,7 @@ Error AsyncUdpSocket::asyncRecv(size_t size, RecvCallback callback)
 	if (result < 0)
 	{
 		eventLoop.getEventPool().deallocateEvent(event);
-		return Error(result);
+		return Error(-result);
 	}
 	return Error();
 }
@@ -100,7 +100,7 @@ Error AsyncUdpSocket::asyncSend(const char *data, size_t size, const Endpoint &e
 	if (result < 0)
 	{
 		eventLoop.getEventPool().deallocateEvent(event);
-		return Error(result);
+		return Error(-result);
 	}
 	return Error();
 }
@@ -139,7 +139,7 @@ Error AsyncUdpSocket::asyncRecvZc(char *data, size_t size, RecvCallback callback
 	if (result < 0)
 	{
 		eventLoop.getEventPool().deallocateEvent(event);
-		return Error(result);
+		return Error(-result);
 	}
 	return Error();
 }
@@ -176,7 +176,7 @@ Error AsyncUdpSocket::asyncSendZc(const char *data, size_t size, const Endpoint 
 	if (result < 0)
 	{
 		eventLoop.getEventPool().deallocateEvent(event);
-		return Error(result);
+		return Error(-result);
 	}
 	return Error();
 }

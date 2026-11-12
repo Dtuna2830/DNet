@@ -72,7 +72,7 @@ Error AsyncTcpSocket::asyncConnect(const Endpoint &endpoint, ConnectCallback cal
 	if (result < 0)
 	{
 		eventLoop.getEventPool().deallocateEvent(event);
-		return Error(result);
+		return Error(-result);
 	}
 	return Error();
 }
@@ -109,7 +109,7 @@ Error AsyncTcpSocket::asyncAccept(AsyncTcpSocket &acceptSocket, AcceptCallback c
 	if (result < 0)
 	{
 		eventLoop.getEventPool().deallocateEvent(event);
-		return Error(result);
+		return Error(-result);
 	}
 	return Error();
 }
@@ -139,7 +139,7 @@ Error AsyncTcpSocket::asyncRecv(size_t size, RecvCallback callback)
 	if (result < 0)
 	{
 		eventLoop.getEventPool().deallocateEvent(event);
-		return Error(result);
+		return Error(-result);
 	}
 	return Error();
 }
@@ -169,7 +169,7 @@ Error AsyncTcpSocket::asyncSend(const char *data, size_t size, SendCallback call
 	if (result < 0)
 	{
 		eventLoop.getEventPool().deallocateEvent(event);
-		return Error(result);
+		return Error(-result);
 	}
 	return Error();
 }
@@ -198,7 +198,7 @@ Error AsyncTcpSocket::asyncRecvZc(char *data, size_t size, RecvCallback callback
 	if (result < 0)
 	{
 		eventLoop.getEventPool().deallocateEvent(event);
-		return Error(result);
+		return Error(-result);
 	}
 	return Error();
 }
@@ -227,7 +227,7 @@ Error AsyncTcpSocket::asyncSendZc(const char *data, size_t size, SendCallback ca
 	if (result < 0)
 	{
 		eventLoop.getEventPool().deallocateEvent(event);
-		return Error(result);
+		return Error(-result);
 	}
 	return Error();
 }

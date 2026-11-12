@@ -50,7 +50,7 @@ void EventLoop::run()
 		{
 			if (cqe->res < 0)
 			{
-				event->error = cqe->res;
+				event->error = -cqe->res;
 				if (event->eventCallback) event->eventCallback(0, event);
 			}
 			else
