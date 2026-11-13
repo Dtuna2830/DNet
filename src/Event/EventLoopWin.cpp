@@ -40,6 +40,13 @@ void EventLoop::run()
 			{
 				if (event && event->eventCallback)
 				{
+					DWORD flags = 0;
+					if (!WSAGetOverlappedResult(completionKey, overlapped, &bytesTransferred, FALSE, &flags))
+					{
+						int wsaErr = WSAGetLastError();
+						if (wsaErr != WSAENOTSOCK) err = static_cast<DWORD>(wsaErr);
+					}
+
 					event->error = err;
 					event->eventCallback(0, event);
 				}

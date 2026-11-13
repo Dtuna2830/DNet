@@ -11,7 +11,7 @@ Error AsyncTcpSocket::open(AddressType addrType)
 	socketHandle = WSASocket(af, SOCK_STREAM, IPPROTO_TCP, NULL, 0, WSA_FLAG_OVERLAPPED);
 	if (socketHandle == INVALID_SOCKET) return Error(WSAGetLastError());
 
-	Error err = eventLoop.registerHandle(reinterpret_cast<HANDLE>(socketHandle), 0);
+	Error err = eventLoop.registerHandle(reinterpret_cast<HANDLE>(socketHandle), socketHandle);
 	if (!err.ok())
 	{
 		closesocket(socketHandle);

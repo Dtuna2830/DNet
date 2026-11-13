@@ -9,7 +9,7 @@ Error AsyncUdpSocket::open(AddressType addrType)
 	socketHandle = WSASocket(af, SOCK_DGRAM, IPPROTO_UDP, NULL, 0, WSA_FLAG_OVERLAPPED);
 	if (socketHandle == INVALID_SOCKET) return Error(WSAGetLastError());
 
-	Error err = eventLoop.registerHandle(reinterpret_cast<HANDLE>(socketHandle), 0);
+	Error err = eventLoop.registerHandle(reinterpret_cast<HANDLE>(socketHandle), socketHandle);
 	if (!err.ok())
 	{
 		closesocket(socketHandle);
