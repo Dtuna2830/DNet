@@ -28,6 +28,24 @@ Error AsyncTcpSocket::listen(int backlog)
 
 Error AsyncTcpSocket::close()
 {
+	// closing an fd does not cancel io_uring requests on it (io_uring holds its own file reference),
+	// so cancel pending operations explicitly first. They then complete with -ECANCELED.
+	if (socketHandle != InvalidSocket)
+	{
+		io_uring_sqe *sqe = io_uring_get_sqe(eventLoop.getEventHandle());
+		if (!sqe)
+		{
+			io_uring_submit(eventLoop.getEventHandle());
+			sqe = io_uring_get_sqe(eventLoop.getEventHandle());
+		}
+		if (sqe)
+		{
+			io_uring_prep_cancel_fd(sqe, socketHandle, IORING_ASYNC_CANCEL_ALL);
+			io_uring_sqe_set_data(sqe, nullptr); // ignored by run()
+			io_uring_submit(eventLoop.getEventHandle());
+		}
+	}
+
 	int closeResult = ::close(socketHandle);
 	socketHandle = InvalidSocket;
 	if (closeResult < 0) return Error(errno);
