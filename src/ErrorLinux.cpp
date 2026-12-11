@@ -45,6 +45,9 @@ Error::Error(int nativeCode)
 	case EBUSY:
 		errorCode = ErrorCode::Busy;
 		break;
+	case ECANCELED:
+		errorCode = ErrorCode::OperationAborted;
+		break;
 	default:
 		errorCode = ErrorCode::Undefined;
 		break;

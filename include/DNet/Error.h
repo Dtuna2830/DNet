@@ -18,6 +18,7 @@ enum ErrorCode
 	AddressFamilyNotSupported,
 	PermissionDenied,
 	Busy,
+	OperationAborted,
 	Undefined,
 };
 

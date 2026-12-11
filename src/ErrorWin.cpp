@@ -42,6 +42,10 @@ Error::Error(int nativeCode)
 	case WSAEACCES:
 		errorCode = ErrorCode::PermissionDenied;
 		break;
+	case ERROR_OPERATION_ABORTED: // also same with WSA_OPERATION_ABORTED
+	case ERROR_CONNECTION_ABORTED:
+		errorCode = ErrorCode::OperationAborted;
+		break;
 	default:
 		errorCode = ErrorCode::Undefined;
 		break;
