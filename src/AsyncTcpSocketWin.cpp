@@ -67,22 +67,24 @@ Error AsyncTcpSocket::asyncConnect(const Endpoint &endpoint, ConnectCallback cal
 	int bindResult = ::bind(socketHandle, lEndpoint.get(), lEndpoint.length());
 	if (bindResult == SOCKET_ERROR) return Error(WSAGetLastError());
 
-	Event *event = eventLoop.getEventPool().allocateEvent(EventType::Connect);
+	EventPool *pool = &eventLoop.getEventPool();
+	Event *event = pool->allocateEvent(EventType::Connect);
 	// Note: ConnectEx seems to copy sockaddr internally, but this is undocumented and potentially unsafe.
 	/*
 	memcpy(&event->addr, endpoint.get(), endpoint.length());
 	event->addrLen = endpoint.length();
 	*/
-	event->eventCallback = [this, callback](DWORD, Event *ev)
+	SocketHandle handle = socketHandle;
+	event->eventCallback = [pool, handle, callback](DWORD, Event *ev)
 	{
 		Error err(ev->error);
 		if (err.ok())
 		{
-			int optResult = setsockopt(socketHandle, SOL_SOCKET, SO_UPDATE_CONNECT_CONTEXT, nullptr, 0);
+			int optResult = setsockopt(handle, SOL_SOCKET, SO_UPDATE_CONNECT_CONTEXT, nullptr, 0);
 			if (optResult == SOCKET_ERROR) err = Error(WSAGetLastError());
 		}
 		callback(err);
-		eventLoop.getEventPool().deallocateEvent(ev);
+		pool->deallocateEvent(ev);
 	};
 
 	DWORD bytes;
@@ -93,7 +95,7 @@ Error AsyncTcpSocket::asyncConnect(const Endpoint &endpoint, ConnectCallback cal
 		int err = WSAGetLastError();
 		if (err != WSA_IO_PENDING)
 		{
-			eventLoop.getEventPool().deallocateEvent(event);
+			pool->deallocateEvent(event);
 			return Error(err);
 		}
 	}
@@ -104,15 +106,17 @@ Error AsyncTcpSocket::asyncConnect(const Endpoint &endpoint, ConnectCallback cal
 Error AsyncTcpSocket::asyncAccept(AsyncTcpSocket &acceptSocket, AcceptCallback callback)
 {
 	DWORD addrLen = sizeof(SOCKADDR_STORAGE) + 16;
-	Event *event = eventLoop.getEventPool().allocateEvent(EventType::Accept);
-	event->eventCallback = [this, callback, &acceptSocket, addrLen](DWORD, Event *ev)
+	EventPool *pool = &eventLoop.getEventPool();
+	Event *event = pool->allocateEvent(EventType::Accept);
+	SocketHandle listenHandle = socketHandle;
+	event->eventCallback = [pool, listenHandle, callback, &acceptSocket, addrLen](DWORD, Event *ev)
 	{
 		Error err(ev->error);
 		Endpoint remoteEndpoint;
 		if (err.ok())
 		{
 			int optResult = setsockopt(acceptSocket.socketHandle, SOL_SOCKET, SO_UPDATE_ACCEPT_CONTEXT,
-									   reinterpret_cast<const char *>(&socketHandle), sizeof(socketHandle));
+									   reinterpret_cast<const char *>(&listenHandle), sizeof(listenHandle));
 			if (optResult == SOCKET_ERROR)
 			{
 				err = Error(WSAGetLastError());
@@ -130,7 +134,7 @@ Error AsyncTcpSocket::asyncAccept(AsyncTcpSocket &acceptSocket, AcceptCallback c
 			}
 		}
 		callback(err, remoteEndpoint);
-		eventLoop.getEventPool().deallocateEvent(ev);
+		pool->deallocateEvent(ev);
 	};
 
 	DWORD bytes;
@@ -141,7 +145,7 @@ Error AsyncTcpSocket::asyncAccept(AsyncTcpSocket &acceptSocket, AcceptCallback c
 		int err = WSAGetLastError();
 		if (err != WSA_IO_PENDING)
 		{
-			eventLoop.getEventPool().deallocateEvent(event);
+			pool->deallocateEvent(event);
 			return Error(err);
 		}
 	}
@@ -150,13 +154,14 @@ Error AsyncTcpSocket::asyncAccept(AsyncTcpSocket &acceptSocket, AcceptCallback c
 
 Error AsyncTcpSocket::asyncRecv(size_t size, RecvCallback callback)
 {
-	Event *event = eventLoop.getEventPool().allocateEvent(EventType::Read);
+	EventPool *pool = &eventLoop.getEventPool();
+	Event *event = pool->allocateEvent(EventType::Read);
 	event->buffer.reserve(size);
-	event->eventCallback = [this, callback](DWORD bytesReceived, Event *ev)
+	event->eventCallback = [pool, callback](DWORD bytesReceived, Event *ev)
 	{
 		Error err(ev->error);
 		callback(err, ev->buffer.data(), bytesReceived);
-		eventLoop.getEventPool().deallocateEvent(ev);
+		pool->deallocateEvent(ev);
 	};
 
 	WSABUF wsabuf;
@@ -170,7 +175,7 @@ Error AsyncTcpSocket::asyncRecv(size_t size, RecvCallback callback)
 		int err = WSAGetLastError();
 		if (err != WSA_IO_PENDING)
 		{
-			eventLoop.getEventPool().deallocateEvent(event);
+			pool->deallocateEvent(event);
 			return Error(err);
 		}
 	}
@@ -179,13 +184,14 @@ Error AsyncTcpSocket::asyncRecv(size_t size, RecvCallback callback)
 
 Error AsyncTcpSocket::asyncSend(const char *data, size_t size, SendCallback callback)
 {
-	Event *event = eventLoop.getEventPool().allocateEvent(EventType::Write);
+	EventPool *pool = &eventLoop.getEventPool();
+	Event *event = pool->allocateEvent(EventType::Write);
 	event->buffer.assign(data, size);
-	event->eventCallback = [this, callback](DWORD bytesSent, Event *ev)
+	event->eventCallback = [pool, callback](DWORD bytesSent, Event *ev)
 	{
 		Error err(ev->error);
 		callback(err, bytesSent);
-		eventLoop.getEventPool().deallocateEvent(ev);
+		pool->deallocateEvent(ev);
 	};
 
 	WSABUF wsabuf;
@@ -199,7 +205,7 @@ Error AsyncTcpSocket::asyncSend(const char *data, size_t size, SendCallback call
 		int err = WSAGetLastError();
 		if (err != WSA_IO_PENDING)
 		{
-			eventLoop.getEventPool().deallocateEvent(event);
+			pool->deallocateEvent(event);
 			return Error(err);
 		}
 	}
@@ -208,12 +214,13 @@ Error AsyncTcpSocket::asyncSend(const char *data, size_t size, SendCallback call
 
 Error AsyncTcpSocket::asyncRecvZc(char *data, size_t size, RecvCallback callback)
 {
-	Event *event = eventLoop.getEventPool().allocateEvent(EventType::Read);
-	event->eventCallback = [this, callback, data](DWORD bytesReceived, Event *ev)
+	EventPool *pool = &eventLoop.getEventPool();
+	Event *event = pool->allocateEvent(EventType::Read);
+	event->eventCallback = [pool, callback, data](DWORD bytesReceived, Event *ev)
 	{
 		Error err(ev->error);
 		callback(err, data, bytesReceived);
-		eventLoop.getEventPool().deallocateEvent(ev);
+		pool->deallocateEvent(ev);
 	};
 
 	WSABUF wsabuf;
@@ -227,7 +234,7 @@ Error AsyncTcpSocket::asyncRecvZc(char *data, size_t size, RecvCallback callback
 		int err = WSAGetLastError();
 		if (err != WSA_IO_PENDING)
 		{
-			eventLoop.getEventPool().deallocateEvent(event);
+			pool->deallocateEvent(event);
 			return Error(err);
 		}
 	}
@@ -236,12 +243,13 @@ Error AsyncTcpSocket::asyncRecvZc(char *data, size_t size, RecvCallback callback
 
 Error AsyncTcpSocket::asyncSendZc(const char *data, size_t size, SendCallback callback)
 {
-	Event *event = eventLoop.getEventPool().allocateEvent(EventType::Write);
-	event->eventCallback = [this, callback](DWORD bytesSent, Event *ev)
+	EventPool *pool = &eventLoop.getEventPool();
+	Event *event = pool->allocateEvent(EventType::Write);
+	event->eventCallback = [pool, callback](DWORD bytesSent, Event *ev)
 	{
 		Error err(ev->error);
 		callback(err, bytesSent);
-		eventLoop.getEventPool().deallocateEvent(ev);
+		pool->deallocateEvent(ev);
 	};
 
 	WSABUF wsabuf;
@@ -255,7 +263,7 @@ Error AsyncTcpSocket::asyncSendZc(const char *data, size_t size, SendCallback ca
 		int err = WSAGetLastError();
 		if (err != WSA_IO_PENDING)
 		{
-			eventLoop.getEventPool().deallocateEvent(event);
+			pool->deallocateEvent(event);
 			return Error(err);
 		}
 	}

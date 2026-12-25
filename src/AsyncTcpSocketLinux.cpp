@@ -32,17 +32,18 @@ Error AsyncTcpSocket::close()
 	// so cancel pending operations explicitly first. They then complete with -ECANCELED.
 	if (socketHandle != InvalidSocket)
 	{
-		io_uring_sqe *sqe = io_uring_get_sqe(eventLoop.getEventHandle());
+		io_uring *ring = eventLoop.getEventHandle();
+		io_uring_sqe *sqe = io_uring_get_sqe(ring);
 		if (!sqe)
 		{
-			io_uring_submit(eventLoop.getEventHandle());
-			sqe = io_uring_get_sqe(eventLoop.getEventHandle());
+			io_uring_submit(ring);
+			sqe = io_uring_get_sqe(ring);
 		}
 		if (sqe)
 		{
 			io_uring_prep_cancel_fd(sqe, socketHandle, IORING_ASYNC_CANCEL_ALL);
 			io_uring_sqe_set_data(sqe, nullptr); // ignored by run()
-			io_uring_submit(eventLoop.getEventHandle());
+			io_uring_submit(ring);
 		}
 	}
 
@@ -67,19 +68,20 @@ Error AsyncTcpSocket::shutdown(ShutdownType type)
 
 Error AsyncTcpSocket::asyncConnect(const Endpoint &endpoint, ConnectCallback callback)
 {
-	Event *event = eventLoop.getEventPool().allocateEvent(EventType::Connect);
+	EventPool *pool = &eventLoop.getEventPool();
+	Event *event = pool->allocateEvent(EventType::Connect);
 	memcpy(&event->addr, endpoint.get(), endpoint.length());
-	event->eventCallback = [this, callback](int32_t, Event *ev)
+	event->eventCallback = [pool, callback](int32_t, Event *ev)
 	{
 		Error err(ev->error);
 		callback(err);
-		eventLoop.getEventPool().deallocateEvent(ev);
+		pool->deallocateEvent(ev);
 	};
 
 	io_uring_sqe *sqe = io_uring_get_sqe(eventLoop.getEventHandle());
 	if (!sqe)
 	{
-		eventLoop.getEventPool().deallocateEvent(event);
+		pool->deallocateEvent(event);
 		return Error(EBUSY);
 	}
 
@@ -89,7 +91,7 @@ Error AsyncTcpSocket::asyncConnect(const Endpoint &endpoint, ConnectCallback cal
 	int result = io_uring_submit(eventLoop.getEventHandle());
 	if (result < 0)
 	{
-		eventLoop.getEventPool().deallocateEvent(event);
+		pool->deallocateEvent(event);
 		return Error(-result);
 	}
 	return Error();
@@ -97,9 +99,10 @@ Error AsyncTcpSocket::asyncConnect(const Endpoint &endpoint, ConnectCallback cal
 
 Error AsyncTcpSocket::asyncAccept(AsyncTcpSocket &acceptSocket, AcceptCallback callback)
 {
-	Event *event = eventLoop.getEventPool().allocateEvent(EventType::Accept);
+	EventPool *pool = &eventLoop.getEventPool();
+	Event *event = pool->allocateEvent(EventType::Accept);
 	event->addrLen = sizeof(sockaddr_storage);
-	event->eventCallback = [this, callback, &acceptSocket](int32_t fd, Event *ev)
+	event->eventCallback = [pool, callback, &acceptSocket](int32_t fd, Event *ev)
 	{
 		Error err(ev->error);
 		Endpoint remoteEndpoint;
@@ -109,13 +112,13 @@ Error AsyncTcpSocket::asyncAccept(AsyncTcpSocket &acceptSocket, AcceptCallback c
 			remoteEndpoint = Endpoint(reinterpret_cast<sockaddr *>(&ev->addr));
 		}
 		callback(err, remoteEndpoint);
-		eventLoop.getEventPool().deallocateEvent(ev);
+		pool->deallocateEvent(ev);
 	};
 
 	io_uring_sqe *sqe = io_uring_get_sqe(eventLoop.getEventHandle());
 	if (!sqe)
 	{
-		eventLoop.getEventPool().deallocateEvent(event);
+		pool->deallocateEvent(event);
 		return Error(EBUSY);
 	}
 
@@ -126,7 +129,7 @@ Error AsyncTcpSocket::asyncAccept(AsyncTcpSocket &acceptSocket, AcceptCallback c
 	int result = io_uring_submit(eventLoop.getEventHandle());
 	if (result < 0)
 	{
-		eventLoop.getEventPool().deallocateEvent(event);
+		pool->deallocateEvent(event);
 		return Error(-result);
 	}
 	return Error();
@@ -134,19 +137,20 @@ Error AsyncTcpSocket::asyncAccept(AsyncTcpSocket &acceptSocket, AcceptCallback c
 
 Error AsyncTcpSocket::asyncRecv(size_t size, RecvCallback callback)
 {
-	Event *event = eventLoop.getEventPool().allocateEvent(EventType::Read);
+	EventPool *pool = &eventLoop.getEventPool();
+	Event *event = pool->allocateEvent(EventType::Read);
 	event->buffer.reserve(size);
-	event->eventCallback = [this, callback](int32_t bytesReceived, Event *ev)
+	event->eventCallback = [pool, callback](int32_t bytesReceived, Event *ev)
 	{
 		Error err(ev->error);
 		callback(err, ev->buffer.data(), bytesReceived);
-		eventLoop.getEventPool().deallocateEvent(ev);
+		pool->deallocateEvent(ev);
 	};
 
 	io_uring_sqe *sqe = io_uring_get_sqe(eventLoop.getEventHandle());
 	if (!sqe)
 	{
-		eventLoop.getEventPool().deallocateEvent(event);
+		pool->deallocateEvent(event);
 		return Error(EBUSY);
 	}
 
@@ -156,7 +160,7 @@ Error AsyncTcpSocket::asyncRecv(size_t size, RecvCallback callback)
 	int result = io_uring_submit(eventLoop.getEventHandle());
 	if (result < 0)
 	{
-		eventLoop.getEventPool().deallocateEvent(event);
+		pool->deallocateEvent(event);
 		return Error(-result);
 	}
 	return Error();
@@ -164,19 +168,20 @@ Error AsyncTcpSocket::asyncRecv(size_t size, RecvCallback callback)
 
 Error AsyncTcpSocket::asyncSend(const char *data, size_t size, SendCallback callback)
 {
-	Event *event = eventLoop.getEventPool().allocateEvent(EventType::Write);
+	EventPool *pool = &eventLoop.getEventPool();
+	Event *event = pool->allocateEvent(EventType::Write);
 	event->buffer.assign(data, size);
-	event->eventCallback = [this, callback](int32_t bytesSent, Event *ev)
+	event->eventCallback = [pool, callback](int32_t bytesSent, Event *ev)
 	{
 		Error err(ev->error);
 		callback(err, bytesSent);
-		eventLoop.getEventPool().deallocateEvent(ev);
+		pool->deallocateEvent(ev);
 	};
 
 	io_uring_sqe *sqe = io_uring_get_sqe(eventLoop.getEventHandle());
 	if (!sqe)
 	{
-		eventLoop.getEventPool().deallocateEvent(event);
+		pool->deallocateEvent(event);
 		return Error(EBUSY);
 	}
 
@@ -186,7 +191,7 @@ Error AsyncTcpSocket::asyncSend(const char *data, size_t size, SendCallback call
 	int result = io_uring_submit(eventLoop.getEventHandle());
 	if (result < 0)
 	{
-		eventLoop.getEventPool().deallocateEvent(event);
+		pool->deallocateEvent(event);
 		return Error(-result);
 	}
 	return Error();
@@ -194,18 +199,19 @@ Error AsyncTcpSocket::asyncSend(const char *data, size_t size, SendCallback call
 
 Error AsyncTcpSocket::asyncRecvZc(char *data, size_t size, RecvCallback callback)
 {
-	Event *event = eventLoop.getEventPool().allocateEvent(EventType::Read);
-	event->eventCallback = [this, callback, data](int32_t bytesReceived, Event *ev)
+	EventPool *pool = &eventLoop.getEventPool();
+	Event *event = pool->allocateEvent(EventType::Read);
+	event->eventCallback = [pool, callback, data](int32_t bytesReceived, Event *ev)
 	{
 		Error err(ev->error);
 		callback(err, data, bytesReceived);
-		eventLoop.getEventPool().deallocateEvent(ev);
+		pool->deallocateEvent(ev);
 	};
 
 	io_uring_sqe *sqe = io_uring_get_sqe(eventLoop.getEventHandle());
 	if (!sqe)
 	{
-		eventLoop.getEventPool().deallocateEvent(event);
+		pool->deallocateEvent(event);
 		return Error(EBUSY);
 	}
 
@@ -215,7 +221,7 @@ Error AsyncTcpSocket::asyncRecvZc(char *data, size_t size, RecvCallback callback
 	int result = io_uring_submit(eventLoop.getEventHandle());
 	if (result < 0)
 	{
-		eventLoop.getEventPool().deallocateEvent(event);
+		pool->deallocateEvent(event);
 		return Error(-result);
 	}
 	return Error();
@@ -223,18 +229,19 @@ Error AsyncTcpSocket::asyncRecvZc(char *data, size_t size, RecvCallback callback
 
 Error AsyncTcpSocket::asyncSendZc(const char *data, size_t size, SendCallback callback)
 {
-	Event *event = eventLoop.getEventPool().allocateEvent(EventType::Write);
-	event->eventCallback = [this, callback](int32_t bytesSent, Event *ev)
+	EventPool *pool = &eventLoop.getEventPool();
+	Event *event = pool->allocateEvent(EventType::Write);
+	event->eventCallback = [pool, callback](int32_t bytesSent, Event *ev)
 	{
 		Error err(ev->error);
 		callback(err, bytesSent);
-		eventLoop.getEventPool().deallocateEvent(ev);
+		pool->deallocateEvent(ev);
 	};
 
 	io_uring_sqe *sqe = io_uring_get_sqe(eventLoop.getEventHandle());
 	if (!sqe)
 	{
-		eventLoop.getEventPool().deallocateEvent(event);
+		pool->deallocateEvent(event);
 		return Error(EBUSY);
 	}
 
@@ -244,7 +251,7 @@ Error AsyncTcpSocket::asyncSendZc(const char *data, size_t size, SendCallback ca
 	int result = io_uring_submit(eventLoop.getEventHandle());
 	if (result < 0)
 	{
-		eventLoop.getEventPool().deallocateEvent(event);
+		pool->deallocateEvent(event);
 		return Error(-result);
 	}
 	return Error();

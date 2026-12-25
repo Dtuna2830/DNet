@@ -37,10 +37,11 @@ Error AsyncUdpSocket::close()
 
 Error AsyncUdpSocket::asyncRecv(size_t size, RecvCallback callback)
 {
-	Event *event = eventLoop.getEventPool().allocateEvent(EventType::Read);
+	EventPool *pool = &eventLoop.getEventPool();
+	Event *event = pool->allocateEvent(EventType::Read);
 	event->buffer.reserve(size);
 	event->addrLen = sizeof(SOCKADDR_STORAGE);
-	event->eventCallback = [this, callback](DWORD bytesReceived, Event *ev)
+	event->eventCallback = [pool, callback](DWORD bytesReceived, Event *ev)
 	{
 		Error err(ev->error);
 		Endpoint remoteEndpoint;
@@ -49,7 +50,7 @@ Error AsyncUdpSocket::asyncRecv(size_t size, RecvCallback callback)
 			remoteEndpoint = Endpoint(reinterpret_cast<const sockaddr *>(&ev->addr));
 		}
 		callback(err, ev->buffer.data(), bytesReceived, remoteEndpoint);
-		eventLoop.getEventPool().deallocateEvent(ev);
+		pool->deallocateEvent(ev);
 	};
 
 	WSABUF wsabuf;
@@ -64,7 +65,7 @@ Error AsyncUdpSocket::asyncRecv(size_t size, RecvCallback callback)
 		int err = WSAGetLastError();
 		if (err != WSA_IO_PENDING)
 		{
-			eventLoop.getEventPool().deallocateEvent(event);
+			pool->deallocateEvent(event);
 			return Error(err);
 		}
 	}
@@ -73,18 +74,19 @@ Error AsyncUdpSocket::asyncRecv(size_t size, RecvCallback callback)
 
 Error AsyncUdpSocket::asyncSend(const char *data, size_t size, const Endpoint &endpoint, SendCallback callback)
 {
-	Event *event = eventLoop.getEventPool().allocateEvent(EventType::Write);
+	EventPool *pool = &eventLoop.getEventPool();
+	Event *event = pool->allocateEvent(EventType::Write);
 	event->buffer.assign(data, size);
 	// Note: WSASendTo seems to copy sockaddr internally, but this is undocumented and potentially unsafe.
 	/*
 	memcpy(&event->addr, endpoint.get(), endpoint.length());
 	event->addrLen = endpoint.length();
 	*/
-	event->eventCallback = [this, callback](DWORD bytesSent, Event *ev)
+	event->eventCallback = [pool, callback](DWORD bytesSent, Event *ev)
 	{
 		Error err(ev->error);
 		callback(err, bytesSent);
-		eventLoop.getEventPool().deallocateEvent(ev);
+		pool->deallocateEvent(ev);
 	};
 
 	WSABUF wsabuf;
@@ -100,7 +102,7 @@ Error AsyncUdpSocket::asyncSend(const char *data, size_t size, const Endpoint &e
 		int err = WSAGetLastError();
 		if (err != WSA_IO_PENDING)
 		{
-			eventLoop.getEventPool().deallocateEvent(event);
+			pool->deallocateEvent(event);
 			return Error(err);
 		}
 	}
@@ -109,9 +111,10 @@ Error AsyncUdpSocket::asyncSend(const char *data, size_t size, const Endpoint &e
 
 Error AsyncUdpSocket::asyncRecvZc(char *data, size_t size, RecvCallback callback)
 {
-	Event *event = eventLoop.getEventPool().allocateEvent(EventType::Read);
+	EventPool *pool = &eventLoop.getEventPool();
+	Event *event = pool->allocateEvent(EventType::Read);
 	event->addrLen = sizeof(SOCKADDR_STORAGE);
-	event->eventCallback = [this, callback, data](DWORD bytesReceived, Event *ev)
+	event->eventCallback = [pool, callback, data](DWORD bytesReceived, Event *ev)
 	{
 		Error err(ev->error);
 		Endpoint remoteEndpoint;
@@ -120,7 +123,7 @@ Error AsyncUdpSocket::asyncRecvZc(char *data, size_t size, RecvCallback callback
 			remoteEndpoint = Endpoint(reinterpret_cast<const sockaddr *>(&ev->addr));
 		}
 		callback(err, data, bytesReceived, remoteEndpoint);
-		eventLoop.getEventPool().deallocateEvent(ev);
+		pool->deallocateEvent(ev);
 	};
 
 	WSABUF wsabuf;
@@ -135,7 +138,7 @@ Error AsyncUdpSocket::asyncRecvZc(char *data, size_t size, RecvCallback callback
 		int err = WSAGetLastError();
 		if (err != WSA_IO_PENDING)
 		{
-			eventLoop.getEventPool().deallocateEvent(event);
+			pool->deallocateEvent(event);
 			return Error(err);
 		}
 	}
@@ -144,12 +147,13 @@ Error AsyncUdpSocket::asyncRecvZc(char *data, size_t size, RecvCallback callback
 
 Error AsyncUdpSocket::asyncSendZc(const char *data, size_t size, const Endpoint &endpoint, SendCallback callback)
 {
-	Event *event = eventLoop.getEventPool().allocateEvent(EventType::Write);
-	event->eventCallback = [this, callback](DWORD bytesSent, Event *ev)
+	EventPool *pool = &eventLoop.getEventPool();
+	Event *event = pool->allocateEvent(EventType::Write);
+	event->eventCallback = [pool, callback](DWORD bytesSent, Event *ev)
 	{
 		Error err(ev->error);
 		callback(err, bytesSent);
-		eventLoop.getEventPool().deallocateEvent(ev);
+		pool->deallocateEvent(ev);
 	};
 
 	WSABUF wsabuf;
@@ -164,7 +168,7 @@ Error AsyncUdpSocket::asyncSendZc(const char *data, size_t size, const Endpoint 
 		int err = WSAGetLastError();
 		if (err != WSA_IO_PENDING)
 		{
-			eventLoop.getEventPool().deallocateEvent(event);
+			pool->deallocateEvent(event);
 			return Error(err);
 		}
 	}
