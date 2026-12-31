@@ -65,7 +65,11 @@ Error AsyncTcpSocket::asyncConnect(const Endpoint &endpoint, ConnectCallback cal
 	else if (addrType == AddressType::IPv6) lEndpoint = Endpoint::AnyV6(0);
 	else return Error(ErrorCode::InvalidArgument);
 	int bindResult = ::bind(socketHandle, lEndpoint.get(), lEndpoint.length());
-	if (bindResult == SOCKET_ERROR) return Error(WSAGetLastError());
+	if (bindResult == SOCKET_ERROR)
+	{
+		int err = WSAGetLastError();
+		if (err != WSAEINVAL) return Error(err); // ignore already bound
+	}
 
 	EventPool *pool = &eventLoop.getEventPool();
 	Event *event = pool->allocateEvent(EventType::Connect);
