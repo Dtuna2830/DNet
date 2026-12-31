@@ -38,4 +38,8 @@ Error AsyncTcpSocket::asyncRecv(RecvCallback callback)
 	return asyncRecv(Buffer::STACK_SIZE, std::move(callback));
 }
 
+AsyncTcpSocket::AsyncTcpSocket(EventLoop &loop, SocketHandle handle) : eventLoop(loop), socketHandle(handle)
+{
+}
+
 } // namespace DNet

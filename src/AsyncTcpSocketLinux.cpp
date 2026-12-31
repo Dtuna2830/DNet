@@ -97,21 +97,25 @@ Error AsyncTcpSocket::asyncConnect(const Endpoint &endpoint, ConnectCallback cal
 	return Error();
 }
 
-Error AsyncTcpSocket::asyncAccept(AsyncTcpSocket &acceptSocket, AcceptCallback callback)
+Error AsyncTcpSocket::asyncAccept(AcceptCallback callback)
 {
-	EventPool *pool = &eventLoop.getEventPool();
+	EventLoop *loop = &eventLoop;
+	EventPool *pool = &loop->getEventPool();
 	Event *event = pool->allocateEvent(EventType::Accept);
 	event->addrLen = sizeof(sockaddr_storage);
-	event->eventCallback = [pool, callback, &acceptSocket](int32_t fd, Event *ev)
+	event->eventCallback = [loop, pool, callback](int32_t fd, Event *ev)
 	{
 		Error err(ev->error);
 		Endpoint remoteEndpoint;
 		if (err.ok())
 		{
-			acceptSocket.socketHandle = fd;
 			remoteEndpoint = Endpoint(reinterpret_cast<sockaddr *>(&ev->addr));
+			callback(err, AsyncTcpSocket(*loop, fd), remoteEndpoint);
 		}
-		callback(err, remoteEndpoint);
+		else
+		{
+			callback(err, AsyncTcpSocket(*loop), remoteEndpoint);
+		}
 		pool->deallocateEvent(ev);
 	};
 

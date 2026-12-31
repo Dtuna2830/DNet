@@ -103,48 +103,61 @@ Error AsyncTcpSocket::asyncConnect(const Endpoint &endpoint, ConnectCallback cal
 	return Error();
 }
 
-Error AsyncTcpSocket::asyncAccept(AsyncTcpSocket &acceptSocket, AcceptCallback callback)
+Error AsyncTcpSocket::asyncAccept(AcceptCallback callback)
 {
+	// AcceptEx needs a pre created socket
+	SOCKADDR_STORAGE listenAddr{};
+	int listenAddrLen = sizeof(listenAddr);
+	if (getsockname(socketHandle, reinterpret_cast<sockaddr *>(&listenAddr), &listenAddrLen) == SOCKET_ERROR)
+		return Error(WSAGetLastError());
+	SocketHandle acceptHandle = WSASocket(listenAddr.ss_family, SOCK_STREAM, IPPROTO_TCP, NULL, 0, WSA_FLAG_OVERLAPPED);
+	if (acceptHandle == INVALID_SOCKET) return Error(WSAGetLastError());
+
 	DWORD addrLen = sizeof(SOCKADDR_STORAGE) + 16;
-	EventPool *pool = &eventLoop.getEventPool();
+	EventLoop *loop = &eventLoop;
+	EventPool *pool = &loop->getEventPool();
 	Event *event = pool->allocateEvent(EventType::Accept);
 	SocketHandle listenHandle = socketHandle;
-	event->eventCallback = [pool, listenHandle, callback, &acceptSocket, addrLen](DWORD, Event *ev)
+	event->eventCallback = [loop, pool, listenHandle, acceptHandle, callback, addrLen](DWORD, Event *ev)
 	{
 		Error err(ev->error);
 		Endpoint remoteEndpoint;
 		if (err.ok())
 		{
-			int optResult = setsockopt(acceptSocket.socketHandle, SOL_SOCKET, SO_UPDATE_ACCEPT_CONTEXT,
+			int optResult = setsockopt(acceptHandle, SOL_SOCKET, SO_UPDATE_ACCEPT_CONTEXT,
 									   reinterpret_cast<const char *>(&listenHandle), sizeof(listenHandle));
-			if (optResult == SOCKET_ERROR)
-			{
-				err = Error(WSAGetLastError());
-			}
-			else
-			{
-				sockaddr *localAddr = nullptr;
-				sockaddr *remoteAddr = nullptr;
-				int localLen = 0;
-				int remoteLen = 0;
-
-				NetInit::GetAcceptExSockaddrs(ev->buffer.data(), 0, addrLen, addrLen, &localAddr, &localLen,
-											  &remoteAddr, &remoteLen);
-				remoteEndpoint = Endpoint(remoteAddr);
-			}
+			if (optResult == SOCKET_ERROR) err = Error(WSAGetLastError());
 		}
-		callback(err, remoteEndpoint);
+		if (err.ok()) err = loop->registerHandle(reinterpret_cast<HANDLE>(acceptHandle), acceptHandle);
+		if (err.ok())
+		{
+			sockaddr *localAddr = nullptr;
+			sockaddr *remoteAddr = nullptr;
+			int localLen = 0;
+			int remoteLen = 0;
+
+			NetInit::GetAcceptExSockaddrs(ev->buffer.data(), 0, addrLen, addrLen, &localAddr, &localLen, &remoteAddr,
+										  &remoteLen);
+			remoteEndpoint = Endpoint(remoteAddr);
+			callback(err, AsyncTcpSocket(*loop, acceptHandle), remoteEndpoint);
+		}
+		else
+		{
+			closesocket(acceptHandle);
+			callback(err, AsyncTcpSocket(*loop), remoteEndpoint);
+		}
 		pool->deallocateEvent(ev);
 	};
 
 	DWORD bytes;
-	BOOL result = NetInit::AcceptEx(socketHandle, acceptSocket.socketHandle, event->buffer.data(), 0, addrLen, addrLen,
-									&bytes, event);
+	BOOL result =
+		NetInit::AcceptEx(socketHandle, acceptHandle, event->buffer.data(), 0, addrLen, addrLen, &bytes, event);
 	if (result == FALSE)
 	{
 		int err = WSAGetLastError();
 		if (err != WSA_IO_PENDING)
 		{
+			closesocket(acceptHandle);
 			pool->deallocateEvent(event);
 			return Error(err);
 		}
