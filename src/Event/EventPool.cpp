@@ -28,15 +28,19 @@ Event *EventPool::allocateEvent(EventType type)
 	{
 		event = events.back();
 		events.pop_back();
-		event->reset(type);
-		return event;
 	}
-	event = new Event(type);
+	else
+	{
+		event = new Event(type);
+	}
+	event->reset(type);
 	return event;
 }
 
 void EventPool::deallocateEvent(Event *event)
 {
+	// Note: You should call this function at the end of the callback, as it destroys the callback.
+	event->eventCallback = nullptr;
 	if (events.size() < initSize)
 	{
 		events.push_back(event);
